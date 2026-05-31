@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "kiwi-app",
+    "name": "Kiwi",
     "slug": "kiwi-app",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -31,9 +31,11 @@
         {
           "image": "./assets/images/splash-icon.png",
           "resizeMode": "contain",
-          "backgroundColor": "#ffffff"
+          "backgroundColor": "#09090b"
         }
-      ]
+      ],
+      "expo-image",
+      "expo-av"
     ],
     "experiments": {
       "typedRoutes": true

@@ -1,56 +1,81 @@
+import '../global.css';
 import { useFonts } from 'expo-font';
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { useEffect } from 'react';
-import 'react-native-reanimated';
+import { StatusBar } from 'expo-status-bar';
+import { useEffect, useState } from 'react';
+import { AppProviders } from '@/components/AppProviders';
+import { AudioPlayerBar } from '@/components/AudioPlayer';
+import { LoadingState } from '@/components/StateViews';
+import { useServerConfig } from '@/store/serverConfig';
+import { setApiBaseUrl } from '@/services/api';
+import { useTheme } from '@/hooks/useTheme';
 
-import { useColorScheme } from '@/components/useColorScheme';
+export { ErrorBoundary } from 'expo-router';
 
-export {
-  // Catch any errors thrown by the Layout component.
-  ErrorBoundary,
-} from 'expo-router';
-
-export const unstable_settings = {
-  // Ensure that reloading on `/modal` keeps a back button present.
-  initialRouteName: '(tabs)',
-};
-
-// Prevent the splash screen from auto-hiding before asset loading is complete.
 SplashScreen.preventAutoHideAsync();
+
+function RootLayoutNav() {
+  const { isDark, colors } = useTheme();
+  const { serverUrl, isHydrated, hydrate } = useServerConfig();
+  const [bootChecked, setBootChecked] = useState(false);
+
+  useEffect(() => {
+    hydrate().finally(() => setBootChecked(true));
+  }, [hydrate]);
+
+  useEffect(() => {
+    if (serverUrl) {
+      setApiBaseUrl(serverUrl);
+    }
+  }, [serverUrl]);
+
+  if (!bootChecked || !isHydrated) {
+    return <LoadingState message="Loading Kiwi..." />;
+  }
+
+  return (
+    <>
+      <StatusBar style={isDark ? 'light' : 'dark'} />
+      <Stack
+        screenOptions={{
+          headerStyle: { backgroundColor: colors.surface },
+          headerTintColor: colors.text,
+          contentStyle: { backgroundColor: colors.background },
+        }}
+      >
+        <Stack.Screen name="index" options={{ headerShown: false }} />
+        <Stack.Screen name="setup" options={{ title: 'Connect to Server', headerShown: false }} />
+        <Stack.Screen name="wizard" options={{ title: 'Setup Library', headerShown: false }} />
+        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen
+          name="photo/[id]"
+          options={{ title: 'Photo', presentation: 'modal', headerShown: false }}
+        />
+      </Stack>
+      <AudioPlayerBar />
+    </>
+  );
+}
 
 export default function RootLayout() {
   const [loaded, error] = useFonts({
     SpaceMono: require('../assets/fonts/SpaceMono-Regular.ttf'),
   });
 
-  // Expo Router uses Error Boundaries to catch errors in the navigation tree.
   useEffect(() => {
     if (error) throw error;
   }, [error]);
 
   useEffect(() => {
-    if (loaded) {
-      SplashScreen.hideAsync();
-    }
+    if (loaded) SplashScreen.hideAsync();
   }, [loaded]);
 
-  if (!loaded) {
-    return null;
-  }
-
-  return <RootLayoutNav />;
-}
-
-function RootLayoutNav() {
-  const colorScheme = useColorScheme();
+  if (!loaded) return null;
 
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <Stack>
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="modal" options={{ presentation: 'modal' }} />
-      </Stack>
-    </ThemeProvider>
+    <AppProviders>
+      <RootLayoutNav />
+    </AppProviders>
   );
 }
