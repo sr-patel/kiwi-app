@@ -55,6 +55,7 @@ export default function WizardScreen() {
       const validation = await libraryService.validateLibraryPath(path);
       if (!validation.valid) {
         setError(validation.message || 'Invalid library path');
+        setSaving(false);
         return;
       }
       await libraryService.updateConfig({ libraryPath: path });
@@ -92,6 +93,7 @@ export default function WizardScreen() {
         <ActivityIndicator color={accent} style={{ marginTop: 24 }} />
       ) : (
         <FlatList
+          style={{ flex: 1 }}
           data={entries}
           keyExtractor={(item) => item.path}
           contentContainerStyle={styles.list}

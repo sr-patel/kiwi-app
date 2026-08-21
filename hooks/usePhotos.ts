@@ -3,6 +3,9 @@ import { libraryService } from '@/services/libraryService';
 import { PaginatedPhotosResponse } from '@/types';
 import { useAppStore } from '@/store';
 
+const TAG_CACHE_MS = 30 * 60 * 1000;
+const TAG_GC_MS = 24 * 60 * 60 * 1000;
+
 type SortOptions = {
   field: string;
   direction: 'asc' | 'desc';
@@ -59,7 +62,9 @@ export function useInfiniteTagPhotos(tag: string | null) {
     },
     initialPageParam: 0,
     enabled: !!tag,
-    staleTime: 5 * 60 * 1000,
+    staleTime: TAG_CACHE_MS,
+    gcTime: TAG_GC_MS,
+    retry: 2,
   });
 }
 
@@ -91,19 +96,23 @@ export function useFolderTree() {
   });
 }
 
-export function useDatabaseStats() {
-  return useQuery({
-    queryKey: ['databaseStats'],
-    queryFn: () => libraryService.getDatabaseStats(),
-    staleTime: 60 * 1000,
-  });
-}
-
 export function useTagCounts() {
   return useQuery({
     queryKey: ['tagCounts'],
     queryFn: () => libraryService.getTagCounts(),
-    staleTime: 5 * 60 * 1000,
+    staleTime: TAG_CACHE_MS,
+    gcTime: TAG_GC_MS,
+    retry: 1,
+    refetchOnMount: false,
+  });
+}
+
+export function useTags() {
+  return useQuery({
+    queryKey: ['tags'],
+    queryFn: () => libraryService.getTags(),
+    staleTime: TAG_CACHE_MS,
+    gcTime: TAG_GC_MS,
   });
 }
 
@@ -117,17 +126,14 @@ export function useSearchCount(query: string) {
 }
 
 export function usePhotoDetail(id: string) {
+  const allPhotos = useAppStore((s) => s.allPhotos);
+  const cached = allPhotos?.find((p) => p.id === id);
+
   return useQuery({
     queryKey: ['photo', id],
     queryFn: () => libraryService.getPhotoMetadata(id),
     enabled: !!id,
-  });
-}
-
-export function useSyncStatus() {
-  return useQuery({
-    queryKey: ['syncStatus'],
-    queryFn: () => libraryService.getSyncStatus(),
-    refetchInterval: 30000,
+    staleTime: 5 * 60 * 1000,
+    placeholderData: cached,
   });
 }

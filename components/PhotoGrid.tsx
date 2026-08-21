@@ -5,8 +5,8 @@ import { FileCard } from '@/components/FileCard';
 import { EmptyState, ErrorState, LoadingState } from '@/components/StateViews';
 import { PhotoMetadata } from '@/types';
 import { useAppStore } from '@/store';
-import { THUMBNAIL_SIZES } from '@/constants/theme';
 import { useTheme } from '@/hooks/useTheme';
+import { GRID_GAP, GRID_PADDING, getColumnWidth, getGridItemHeight } from '@/utils/photoGrid';
 
 interface PhotoGridProps {
   photos: PhotoMetadata[];
@@ -35,21 +35,29 @@ export function PhotoGrid({
 }: PhotoGridProps) {
   const { width } = useWindowDimensions();
   const { colors } = useTheme();
-  const thumbnailSize = useAppStore((s) => s.currentView.thumbnailSize);
-  const itemSize = THUMBNAIL_SIZES[thumbnailSize];
-  const numColumns = Math.max(2, Math.floor(width / (itemSize + 4)));
+  const masonryColumns = useAppStore((s) => s.masonryColumns);
+  const columnWidth = getColumnWidth(width, masonryColumns);
 
   const data = useMemo(() => photos, [photos]);
 
   const renderItem = useCallback(
     ({ item }: { item: PhotoMetadata }) => (
-      <FileCard
-        photo={item}
-        size={(width - numColumns * 4) / numColumns}
-        onPress={(photo) => onPhotoPress(photo, data)}
-      />
+      <View style={styles.itemWrap}>
+        <FileCard
+          photo={item}
+          columnWidth={columnWidth}
+          onPress={(photo) => onPhotoPress(photo, data)}
+        />
+      </View>
     ),
-    [width, numColumns, data, onPhotoPress],
+    [columnWidth, data, onPhotoPress],
+  );
+
+  const overrideItemLayout = useCallback(
+    (layout: { span?: number; size?: number }, item: PhotoMetadata) => {
+      layout.size = getGridItemHeight(item, columnWidth);
+    },
+    [columnWidth],
   );
 
   if (isLoading && photos.length === 0) {
@@ -68,10 +76,13 @@ export function PhotoGrid({
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <FlashList
         data={data}
-        numColumns={numColumns}
-        key={numColumns}
+        masonry
+        optimizeItemArrangement
+        numColumns={masonryColumns}
+        key={masonryColumns}
         keyExtractor={(item) => item.id}
         renderItem={renderItem}
+        overrideItemLayout={overrideItemLayout}
         onEndReached={() => {
           if (hasNextPage && !isFetchingNextPage) onEndReached?.();
         }}
@@ -92,6 +103,10 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   listContent: {
-    padding: 4,
+    padding: GRID_PADDING,
+  },
+  itemWrap: {
+    paddingHorizontal: GRID_GAP / 2,
+    paddingBottom: GRID_GAP,
   },
 });

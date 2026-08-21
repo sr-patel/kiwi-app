@@ -28,11 +28,11 @@ function FolderItem({
   const { colors, accent } = useTheme();
   const isSelected = selectedId === node.id;
   const count = counts?.[node.id] ?? node.photoCount;
+  const hasChildren = node.children.length > 0;
 
   return (
     <View>
-      <Pressable
-        onPress={() => onSelect(node.id)}
+      <View
         style={[
           styles.row,
           {
@@ -41,14 +41,8 @@ function FolderItem({
           },
         ]}
       >
-        {node.children.length > 0 ? (
-          <Pressable
-            onPress={(e) => {
-              e.stopPropagation?.();
-              setExpanded(!expanded);
-            }}
-            hitSlop={8}
-          >
+        {hasChildren ? (
+          <Pressable onPress={() => setExpanded(!expanded)} hitSlop={8} style={styles.chevron}>
             {expanded ? (
               <ChevronDown size={16} color={colors.textSecondary} />
             ) : (
@@ -58,15 +52,17 @@ function FolderItem({
         ) : (
           <View style={styles.spacer} />
         )}
-        <Folder size={16} color={isSelected ? accent : colors.textSecondary} />
-        <Text
-          numberOfLines={1}
-          style={[styles.name, { color: isSelected ? accent : colors.text, flex: 1 }]}
-        >
-          {node.name}
-        </Text>
-        <Text style={[styles.count, { color: colors.textSecondary }]}>{count}</Text>
-      </Pressable>
+        <Pressable onPress={() => onSelect(node.id)} style={styles.rowBody}>
+          <Folder size={16} color={isSelected ? accent : colors.textSecondary} />
+          <Text
+            numberOfLines={1}
+            style={[styles.name, { color: isSelected ? accent : colors.text, flex: 1 }]}
+          >
+            {node.name}
+          </Text>
+          <Text style={[styles.count, { color: colors.textSecondary }]}>{count}</Text>
+        </Pressable>
+      </View>
       {expanded &&
         node.children.map((child) => (
           <FolderItem
@@ -83,7 +79,7 @@ function FolderItem({
 }
 
 export function FolderTree({ folders, selectedId, onSelect, counts }: FolderTreeProps) {
-  const { colors } = useTheme();
+  const { colors, accent } = useTheme();
 
   return (
     <ScrollView style={[styles.container, { backgroundColor: colors.surface }]}>
@@ -92,13 +88,22 @@ export function FolderTree({ folders, selectedId, onSelect, counts }: FolderTree
         style={[
           styles.row,
           {
-            backgroundColor: selectedId === null ? `${colors.textSecondary}22` : 'transparent',
+            backgroundColor: selectedId === null ? `${accent}22` : 'transparent',
           },
         ]}
       >
         <View style={styles.spacer} />
-        <Folder size={16} color={colors.text} />
-        <Text style={[styles.name, { color: colors.text, flex: 1 }]}>All Photos</Text>
+        <View style={styles.rowBody}>
+          <Folder size={16} color={selectedId === null ? accent : colors.text} />
+          <Text
+            style={[
+              styles.name,
+              { color: selectedId === null ? accent : colors.text, flex: 1 },
+            ]}
+          >
+            All Photos
+          </Text>
+        </View>
       </Pressable>
       {folders.map((folder) => (
         <FolderItem
@@ -120,9 +125,18 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
     paddingVertical: 10,
     paddingRight: 12,
+  },
+  chevron: {
+    width: 16,
+    marginRight: 8,
+  },
+  rowBody: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   name: {
     fontSize: 14,
@@ -133,5 +147,6 @@ const styles = StyleSheet.create({
   },
   spacer: {
     width: 16,
+    marginRight: 8,
   },
 });

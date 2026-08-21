@@ -1,31 +1,41 @@
+import { useEffect } from 'react';
+import { View } from 'react-native';
 import { Tabs } from 'expo-router';
-import {
-  FolderOpen,
-  LayoutDashboard,
-  Search,
-  Settings,
-  Tags,
-} from 'lucide-react-native';
+import { useQueryClient } from '@tanstack/react-query';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { FolderOpen, Search, Settings, Tags } from 'lucide-react-native';
 import { useTheme } from '@/hooks/useTheme';
+import { libraryService } from '@/services/libraryService';
+
+const TAG_CACHE_MS = 30 * 60 * 1000;
 
 export default function TabLayout() {
-  const { colors, accent, isDark } = useTheme();
+  const { colors, accent } = useTheme();
+  const queryClient = useQueryClient();
+  const insets = useSafeAreaInsets();
+
+  useEffect(() => {
+    queryClient.prefetchQuery({
+      queryKey: ['tagCounts'],
+      queryFn: () => libraryService.getTagCounts(),
+      staleTime: TAG_CACHE_MS,
+    });
+  }, [queryClient]);
 
   return (
-    <Tabs
-      screenOptions={{
-        tabBarActiveTintColor: accent,
-        tabBarInactiveTintColor: colors.textSecondary,
-        tabBarStyle: {
-          backgroundColor: colors.surface,
-          borderTopColor: colors.border,
-        },
-        headerStyle: { backgroundColor: colors.surface },
-        headerTintColor: colors.text,
-        headerTitleStyle: { fontWeight: '600' },
-        sceneStyle: { backgroundColor: colors.background },
-      }}
-    >
+    <View style={{ flex: 1, paddingTop: insets.top, backgroundColor: colors.background }}>
+      <Tabs
+        screenOptions={{
+          headerShown: false,
+          tabBarActiveTintColor: accent,
+          tabBarInactiveTintColor: colors.textSecondary,
+          tabBarStyle: {
+            backgroundColor: colors.surface,
+            borderTopColor: colors.border,
+          },
+          sceneStyle: { backgroundColor: colors.background },
+        }}
+      >
       <Tabs.Screen
         name="index"
         options={{
@@ -48,13 +58,6 @@ export default function TabLayout() {
         }}
       />
       <Tabs.Screen
-        name="dashboard"
-        options={{
-          title: 'Dashboard',
-          tabBarIcon: ({ color, size }) => <LayoutDashboard color={color} size={size} />,
-        }}
-      />
-      <Tabs.Screen
         name="settings"
         options={{
           title: 'Settings',
@@ -62,5 +65,6 @@ export default function TabLayout() {
         }}
       />
     </Tabs>
+    </View>
   );
 }

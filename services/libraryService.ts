@@ -104,7 +104,13 @@ class LibraryService {
       limit: String(limit),
       offset: String(offset),
     });
-    return fetchWithRetry<PaginatedPhotosResponse>(`/api/search/photos?${params}`);
+    const data = await fetchWithRetry<PaginatedPhotosResponse | PhotoMetadata[]>(
+      `/api/search/photos?${params}`,
+    );
+    if (Array.isArray(data)) {
+      return { photos: data, total: data.length };
+    }
+    return data;
   }
 
   async getSearchCount(query: string): Promise<number> {

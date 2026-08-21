@@ -4,11 +4,9 @@ import { useServerConfig } from '@/store/serverConfig';
 import { setApiBaseUrl } from '@/services/api';
 import { libraryService } from '@/services/libraryService';
 import { LoadingState } from '@/components/StateViews';
-import { useAppStore } from '@/store';
 
 export default function IndexRedirect() {
   const { serverUrl, isHydrated, hydrate } = useServerConfig();
-  const defaultLandingPage = useAppStore((s) => s.defaultLandingPage);
   const [ready, setReady] = useState(false);
   const [needsWizard, setNeedsWizard] = useState(false);
 
@@ -35,10 +33,6 @@ export default function IndexRedirect() {
 
   if (needsWizard) {
     return <Redirect href="/wizard" />;
-  }
-
-  if (defaultLandingPage === 'dashboard') {
-    return <Redirect href="/(tabs)/dashboard" />;
   }
 
   return <Redirect href="/(tabs)" />;

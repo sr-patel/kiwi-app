@@ -2,8 +2,8 @@ import { useCallback, useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SearchBar } from '@/components/SearchBar';
-import { PhotoGrid } from '@/components/PhotoGrid';
-import { useInfiniteSearch, useSearchCount } from '@/hooks/usePhotos';
+import { SearchResultsList } from '@/components/SearchResultsList';
+import { useInfiniteSearch, useSearchCount, useTags } from '@/hooks/usePhotos';
 import { useAppStore } from '@/store';
 import { PhotoMetadata } from '@/types';
 import { useTheme } from '@/hooks/useTheme';
@@ -12,8 +12,10 @@ export default function SearchScreen() {
   const router = useRouter();
   const { colors } = useTheme();
   const setNavigationList = useAppStore((s) => s.setNavigationList);
+  const setCurrentTag = useAppStore((s) => s.setCurrentTag);
   const [query, setQuery] = useState('');
 
+  const { data: allTags = [] } = useTags();
   const { data: count } = useSearchCount(query);
   const {
     data,
@@ -26,6 +28,12 @@ export default function SearchScreen() {
     refetch,
     isRefetching,
   } = useInfiniteSearch(query);
+
+  const tagSuggestions = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return [];
+    return allTags.filter((tag) => tag.toLowerCase().includes(q)).slice(0, 8);
+  }, [allTags, query]);
 
   const photos = useMemo(
     () => data?.pages.flatMap((page) => page.photos) ?? [],
@@ -40,15 +48,29 @@ export default function SearchScreen() {
     [router, setNavigationList],
   );
 
+  const handleSelectSuggestion = useCallback(
+    (tag: string) => {
+      setQuery('');
+      setCurrentTag(tag);
+      router.push('/(tabs)/tags');
+    },
+    [router, setCurrentTag],
+  );
+
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <SearchBar value={query} onChangeText={setQuery} />
+      <SearchBar
+        value={query}
+        onChangeText={setQuery}
+        suggestions={tagSuggestions}
+        onSelectSuggestion={handleSelectSuggestion}
+      />
       {query.length >= 2 && count !== undefined ? (
         <Text style={[styles.resultCount, { color: colors.textSecondary }]}>
           {count} result{count === 1 ? '' : 's'}
         </Text>
       ) : null}
-      <PhotoGrid
+      <SearchResultsList
         photos={photos}
         isLoading={isLoading && query.length >= 2}
         isError={isError}

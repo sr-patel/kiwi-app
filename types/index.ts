@@ -146,6 +146,7 @@ export interface AppState {
   hideControlsWithInfoBox?: boolean;
   transitionEffect?: 'none' | 'slide' | 'fade' | 'zoom';
   autoplayGifsInGrid?: boolean;
+  masonryColumns: number;
   visualizerSettings: {
     visBarCount: number;
     visBarRound: number;
@@ -198,6 +199,7 @@ export interface AppActions {
   setTransitionEffect: (effect: 'none' | 'slide' | 'fade' | 'zoom') => void;
   setNavigationList: (ids: string[]) => void;
   shuffleRandomOrder: () => void;
+  setMasonryColumns: (columns: number) => void;
 }
 
 export interface PaginatedPhotosResponse {

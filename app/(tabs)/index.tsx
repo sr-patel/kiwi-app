@@ -1,24 +1,34 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FolderTree } from '@/components/FolderTree';
 import { PhotoGrid } from '@/components/PhotoGrid';
+import { SortBar } from '@/components/SortBar';
 import { useInfinitePhotos, useFolderTree } from '@/hooks/usePhotos';
+import { useAllPhotos } from '@/hooks/useAllPhotos';
 import { useAppStore } from '@/store';
 import { PhotoMetadata } from '@/types';
 import { useTheme } from '@/hooks/useTheme';
-import { PanelLeft } from 'lucide-react-native';
+import { sortFieldToApi } from '@/utils/photoGrid';
+import { sortPhotosRandom } from '@/utils/randomSort';
 
 export default function BrowseScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { colors, accent } = useTheme();
   const currentFolder = useAppStore((s) => s.currentFolder);
   const setCurrentFolder = useAppStore((s) => s.setCurrentFolder);
   const sortOptions = useAppStore((s) => s.sortOptions);
+  const requestPageSize = useAppStore((s) => s.requestPageSize);
   const setNavigationList = useAppStore((s) => s.setNavigationList);
   const setFolderTree = useAppStore((s) => s.setFolderTree);
   const setAllPhotos = useAppStore((s) => s.setAllPhotos);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [randomVisiblePages, setRandomVisiblePages] = useState(1);
+
+  const isRandom = sortOptions.field === 'random';
+  const pageSize = requestPageSize || 50;
 
   const { data: libraryData } = useFolderTree();
 
@@ -29,26 +39,88 @@ export default function BrowseScreen() {
     }
   }, [libraryData, setFolderTree, setAllPhotos]);
 
+  useEffect(() => {
+    setRandomVisiblePages(1);
+  }, [currentFolder, sortOptions.randomSeed, sortOptions.field]);
+
+  const apiField = sortFieldToApi(
+    sortOptions.field === 'name' ||
+      sortOptions.field === 'size' ||
+      sortOptions.field === 'type' ||
+      sortOptions.field === 'random'
+      ? sortOptions.field
+      : 'date',
+  );
+
   const {
     data,
-    isLoading,
+    isLoading: paginatedLoading,
     isError,
     error,
     fetchNextPage,
-    hasNextPage,
-    isFetchingNextPage,
+    hasNextPage: paginatedHasNext,
+    isFetchingNextPage: paginatedFetchingNext,
     refetch,
     isRefetching,
   } = useInfinitePhotos(currentFolder, {
-    field: sortOptions.field === 'date' ? 'mtime' : sortOptions.field,
+    field: apiField,
+    direction: sortOptions.direction,
+    randomSeed: sortOptions.randomSeed,
+    enabled: !isRandom,
+  });
+
+  const {
+    data: allRandomPhotos,
+    isLoading: randomLoading,
+    refetch: refetchRandom,
+    isRefetching: isRandomRefetching,
+  } = useAllPhotos(currentFolder, {
+    field: 'random',
     direction: sortOptions.direction,
     randomSeed: sortOptions.randomSeed,
   });
 
-  const photos = useMemo(
-    () => data?.pages.flatMap((page) => page.photos) ?? [],
-    [data],
-  );
+  const sortedRandomPhotos = useMemo(() => {
+    if (!isRandom || !allRandomPhotos?.length) return [];
+    return sortPhotosRandom(
+      allRandomPhotos,
+      sortOptions.randomSeed ?? Date.now(),
+      sortOptions.direction,
+    );
+  }, [allRandomPhotos, isRandom, sortOptions.randomSeed, sortOptions.direction]);
+
+  const photos = useMemo(() => {
+    if (isRandom) {
+      return sortedRandomPhotos.slice(0, randomVisiblePages * pageSize);
+    }
+    return data?.pages.flatMap((page) => page.photos) ?? [];
+  }, [isRandom, sortedRandomPhotos, randomVisiblePages, pageSize, data]);
+
+  const isLoading = isRandom ? randomLoading : paginatedLoading;
+  const isFetchingNextPage = isRandom ? false : paginatedFetchingNext;
+  const hasNextPage = isRandom
+    ? photos.length < sortedRandomPhotos.length
+    : paginatedHasNext;
+  const isRefreshing = isRandom ? isRandomRefetching : isRefetching;
+
+  const handleEndReached = useCallback(() => {
+    if (isRandom) {
+      if (photos.length < sortedRandomPhotos.length) {
+        setRandomVisiblePages((p) => p + 1);
+      }
+      return;
+    }
+    fetchNextPage();
+  }, [isRandom, photos.length, sortedRandomPhotos.length, fetchNextPage]);
+
+  const handleRefresh = useCallback(() => {
+    if (isRandom) {
+      setRandomVisiblePages(1);
+      refetchRandom();
+      return;
+    }
+    refetch();
+  }, [isRandom, refetch, refetchRandom]);
 
   const handlePhotoPress = useCallback(
     (photo: PhotoMetadata, allPhotos: PhotoMetadata[]) => {
@@ -60,17 +132,7 @@ export default function BrowseScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <View style={[styles.toolbar, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
-        <Pressable onPress={() => setDrawerOpen(true)} style={styles.menuBtn}>
-          <PanelLeft size={22} color={accent} />
-        </Pressable>
-        <Text style={[styles.toolbarTitle, { color: colors.text }]}>
-          {currentFolder ? 'Folder' : 'All Photos'}
-        </Text>
-        <Text style={[styles.count, { color: colors.textSecondary }]}>
-          {data?.pages[0]?.total ?? photos.length}
-        </Text>
-      </View>
+      <SortBar onOpenFolders={() => setDrawerOpen(true)} />
 
       <PhotoGrid
         photos={photos}
@@ -79,15 +141,16 @@ export default function BrowseScreen() {
         errorMessage={error?.message}
         hasNextPage={hasNextPage}
         isFetchingNextPage={isFetchingNextPage}
-        onEndReached={() => fetchNextPage()}
-        onRefresh={() => refetch()}
-        isRefreshing={isRefetching}
+        onEndReached={handleEndReached}
+        onRefresh={handleRefresh}
+        isRefreshing={isRefreshing}
         onPhotoPress={handlePhotoPress}
       />
 
-      <Modal visible={drawerOpen} animationType="slide" transparent>
+      <Modal visible={drawerOpen} animationType="fade" transparent onRequestClose={() => setDrawerOpen(false)}>
         <View style={styles.drawerOverlay}>
-          <View style={[styles.drawer, { backgroundColor: colors.surface }]}>
+          <Pressable style={styles.backdrop} onPress={() => setDrawerOpen(false)} />
+          <View style={[styles.drawer, { backgroundColor: colors.surface, paddingTop: insets.top }]}>
             <View style={[styles.drawerHeader, { borderBottomColor: colors.border }]}>
               <Text style={[styles.drawerTitle, { color: colors.text }]}>Folders</Text>
               <Pressable onPress={() => setDrawerOpen(false)}>
@@ -103,7 +166,6 @@ export default function BrowseScreen() {
               }}
             />
           </View>
-          <Pressable style={styles.backdrop} onPress={() => setDrawerOpen(false)} />
         </View>
       </Modal>
     </View>
@@ -112,20 +174,18 @@ export default function BrowseScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  toolbar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    gap: 8,
+  drawerOverlay: { flex: 1 },
+  backdrop: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(0,0,0,0.45)',
   },
-  menuBtn: { padding: 4 },
-  toolbarTitle: { flex: 1, fontSize: 17, fontWeight: '600' },
-  count: { fontSize: 14 },
-  drawerOverlay: { flex: 1, flexDirection: 'row' },
-  drawer: { width: '78%', flex: 0 },
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)' },
+  drawer: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    bottom: 0,
+    width: '85%',
+  },
   drawerHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',

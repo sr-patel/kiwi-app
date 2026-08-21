@@ -1,3 +1,4 @@
+import 'react-native-gesture-handler';
 import '../global.css';
 import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
@@ -64,7 +65,7 @@ export default function RootLayout() {
   });
 
   useEffect(() => {
-    if (error) throw error;
+    if (error) console.warn('Font failed to load, using system fonts:', error);
   }, [error]);
 
   useEffect(() => {

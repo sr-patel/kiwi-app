@@ -49,6 +49,7 @@ export const useAppStore = create<AppStore>()(
       infoBoxSize: 100,
       hideControlsWithInfoBox: false,
       autoplayGifsInGrid: false,
+      masonryColumns: 2,
       transitionEffect: 'slide',
       visualizerSettings: {
         visBarCount: 32,
@@ -179,6 +180,8 @@ export const useAppStore = create<AppStore>()(
         set({ infoBoxSize: Math.max(50, Math.min(150, Math.floor(size))) }),
       setHideControlsWithInfoBox: (value) => set({ hideControlsWithInfoBox: value }),
       setTransitionEffect: (effect) => set({ transitionEffect: effect }),
+      setMasonryColumns: (columns) =>
+        set({ masonryColumns: Math.max(2, Math.min(5, Math.floor(columns))) }),
     }),
     {
       name: 'kiwi-mobile-storage',
@@ -201,6 +204,7 @@ export const useAppStore = create<AppStore>()(
         hideControlsWithInfoBox: state.hideControlsWithInfoBox,
         transitionEffect: state.transitionEffect,
         autoplayGifsInGrid: state.autoplayGifsInGrid,
+        masonryColumns: state.masonryColumns,
         audioPlayer: {
           volume: state.audioPlayer.volume,
           isMuted: state.audioPlayer.isMuted,
