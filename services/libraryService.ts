@@ -6,34 +6,51 @@ import {
   HealthResponse,
   KiwiConfig,
   LibraryMetadata,
-  MTimeData,
   PaginatedPhotosResponse,
   PhotoMetadata,
-  FolderCache,
   FolderMetadata,
 } from '@/types';
 import { fetchWithRetry, getApiBaseUrl, getApiClient } from '@/services/api';
-import { needsServerPreview } from '@/utils/imageFormats';
-import { formatFileSize, getFileType } from '@/utils/formatting';
+import { needsServerPreview, normalizeExtension } from '@/utils/imageFormats';
+import { formatDate, formatFileSize, getFileType } from '@/utils/formatting';
 
 class LibraryService {
+  private getPhotoUrl(
+    photoId: string,
+    endpoint: 'file' | 'preview' | 'thumbnail',
+    params: Record<string, string>,
+  ): string {
+    const query = new URLSearchParams(params);
+    return `${getApiBaseUrl()}/api/photos/${encodeURIComponent(photoId)}/${endpoint}?${query}`;
+  }
+
   getPhotoFileUrl(photoId: string, ext: string, name: string): string {
-    return `${getApiBaseUrl()}/api/photos/${photoId}/file?ext=${ext}&name=${encodeURIComponent(name)}`;
+    return this.getPhotoUrl(photoId, 'file', {
+      ext: normalizeExtension(ext),
+      name,
+    });
+  }
+
+  getPhotoPreviewUrl(photoId: string, ext: string, name: string): string {
+    return this.getPhotoUrl(photoId, 'preview', {
+      ext: normalizeExtension(ext),
+      name,
+    });
   }
 
   getPhotoDisplayUrl(photoId: string, ext: string, name: string): string {
     if (needsServerPreview(ext)) {
-      return `${getApiBaseUrl()}/api/photos/${photoId}/preview?ext=${ext}&name=${encodeURIComponent(name)}`;
+      return this.getPhotoPreviewUrl(photoId, ext, name);
     }
     return this.getPhotoFileUrl(photoId, ext, name);
   }
 
   getPhotoThumbnailUrl(photoId: string, name: string): string {
-    return `${getApiBaseUrl()}/api/photos/${photoId}/thumbnail?name=${encodeURIComponent(name)}`;
+    return this.getPhotoUrl(photoId, 'thumbnail', { name });
   }
 
   formatFileSize = formatFileSize;
-  formatDate = (timestamp: number) => new Date(timestamp).toLocaleDateString();
+  formatDate = formatDate;
   getFileType = getFileType;
 
   async checkHealth(): Promise<HealthResponse> {
@@ -71,10 +88,6 @@ class LibraryService {
     return fetchWithRetry<LibraryMetadata>('/api/library/metadata');
   }
 
-  async loadMTimeData(): Promise<MTimeData> {
-    return fetchWithRetry<MTimeData>('/api/library/mtime');
-  }
-
   async loadPaginatedPhotos(
     folderId: string | null,
     limit = 50,
@@ -89,7 +102,7 @@ class LibraryService {
       orderBy,
       orderDirection,
     });
-    if (randomSeed) params.append('randomSeed', String(randomSeed));
+    if (randomSeed !== undefined) params.append('randomSeed', String(randomSeed));
     if (folderId) params.append('folderId', folderId);
     return fetchWithRetry<PaginatedPhotosResponse>(`/api/photos?${params}`);
   }
@@ -121,11 +134,13 @@ class LibraryService {
   }
 
   async getPhotoById(id: string): Promise<PhotoMetadata> {
-    return fetchWithRetry<PhotoMetadata>(`/api/photos/${id}`);
+    return fetchWithRetry<PhotoMetadata>(`/api/photos/${encodeURIComponent(id)}`);
   }
 
   async getPhotoMetadata(id: string): Promise<PhotoMetadata> {
-    return fetchWithRetry<PhotoMetadata>(`/api/photos/${id}/metadata`);
+    return fetchWithRetry<PhotoMetadata>(
+      `/api/photos/${encodeURIComponent(id)}/metadata`,
+    );
   }
 
   async loadFolderCounts(): Promise<Record<string, number>> {
@@ -176,41 +191,17 @@ class LibraryService {
     await api.post('/api/database/refresh');
   }
 
-  private buildFolderCache(photos: PhotoMetadata[], mtimeData: MTimeData): FolderCache {
-    const photoToFolder: Record<string, string[]> = {};
-    const folderToPhotos: Record<string, string[]> = {};
-
-    photos.forEach((photo) => {
-      photoToFolder[photo.id] = photo.folders || [];
-      photo.folders?.forEach((folderId) => {
-        if (!folderToPhotos[folderId]) folderToPhotos[folderId] = [];
-        folderToPhotos[folderId].push(photo.id);
-      });
-    });
-
-    return { photoToFolder, folderToPhotos, lastUpdate: Date.now(), mtimeData };
-  }
-
   private buildFolderTree(
     folders: FolderMetadata[],
-    photos: PhotoMetadata[],
-    folderCache: FolderCache,
+    counts: Record<string, number>,
   ): FolderNode[] {
-    const photoMap = new Map(photos.map((p) => [p.id, p]));
-
     const buildNode = (folder: FolderMetadata, nodePath: string[] = []): FolderNode => {
-      const folderPhotos = folderCache.folderToPhotos[folder.id] || [];
-      const nodePhotos = folderPhotos
-        .map((id) => photoMap.get(id))
-        .filter((p): p is PhotoMetadata => p !== undefined);
-
       return {
         id: folder.id,
         name: folder.name,
         description: folder.description,
         children: folder.children.map((child) => buildNode(child, [...nodePath, folder.name])),
-        photos: nodePhotos,
-        photoCount: nodePhotos.length,
+        photoCount: counts[folder.id] ?? 0,
         modificationTime: folder.modificationTime,
         tags: folder.tags,
         icon: folder.icon,
@@ -223,20 +214,14 @@ class LibraryService {
 
   async initializeLibrary(): Promise<{
     folderTree: FolderNode[];
-    folderCache: FolderCache;
-    allPhotos: PhotoMetadata[];
-  } | null> {
-    try {
-      const libraryMetadata = await this.loadLibraryMetadata();
-      const mtimeData = await this.loadMTimeData();
-      const data = await fetchWithRetry<{ photos: PhotoMetadata[] }>('/api/photos?limit=100000');
-      const allPhotos = data.photos || [];
-      const folderCache = this.buildFolderCache(allPhotos, mtimeData);
-      const folderTree = this.buildFolderTree(libraryMetadata.folders, allPhotos, folderCache);
-      return { folderTree, folderCache, allPhotos };
-    } catch {
-      return null;
-    }
+  }> {
+    const [libraryMetadata, folderCounts] = await Promise.all([
+      this.loadLibraryMetadata(),
+      this.loadFolderCounts(),
+    ]);
+    return {
+      folderTree: this.buildFolderTree(libraryMetadata.folders, folderCounts),
+    };
   }
 }
 

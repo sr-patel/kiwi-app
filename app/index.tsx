@@ -1,29 +1,29 @@
 import { Redirect } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useServerConfig } from '@/store/serverConfig';
-import { setApiBaseUrl } from '@/services/api';
+import { clearApiBaseUrl, setApiBaseUrl } from '@/services/api';
 import { libraryService } from '@/services/libraryService';
-import { LoadingState } from '@/components/StateViews';
+import { ErrorState, LoadingState } from '@/components/StateViews';
 
 export default function IndexRedirect() {
-  const { serverUrl, isHydrated, hydrate } = useServerConfig();
-  const [ready, setReady] = useState(false);
-  const [needsWizard, setNeedsWizard] = useState(false);
+  const queryClient = useQueryClient();
+  const { serverUrl, isHydrated, clearServerUrl } = useServerConfig();
+  const {
+    data: config,
+    error,
+    isPending,
+    refetch,
+  } = useQuery({
+    queryKey: ['config', serverUrl],
+    queryFn: () => {
+      setApiBaseUrl(serverUrl!);
+      return libraryService.getConfig();
+    },
+    enabled: isHydrated && !!serverUrl,
+    retry: 1,
+  });
 
-  useEffect(() => {
-    hydrate().finally(() => setReady(true));
-  }, [hydrate]);
-
-  useEffect(() => {
-    if (!serverUrl || !ready) return;
-    setApiBaseUrl(serverUrl);
-    libraryService
-      .getConfig()
-      .then((config) => setNeedsWizard(!config._configured))
-      .catch(() => setNeedsWizard(false));
-  }, [serverUrl, ready]);
-
-  if (!ready || !isHydrated) {
+  if (!isHydrated) {
     return <LoadingState message="Starting Kiwi..." />;
   }
 
@@ -31,7 +31,29 @@ export default function IndexRedirect() {
     return <Redirect href="/setup" />;
   }
 
-  if (needsWizard) {
+  if (isPending) {
+    return <LoadingState message="Connecting to Kiwi..." />;
+  }
+
+  if (error) {
+    return (
+      <ErrorState
+        message={error.message}
+        onRetry={() => refetch()}
+        secondaryAction={{
+          label: 'Change server',
+          onPress: () => {
+            clearServerUrl().then(() => {
+              clearApiBaseUrl();
+              queryClient.clear();
+            });
+          },
+        }}
+      />
+    );
+  }
+
+  if (!config?._configured) {
     return <Redirect href="/wizard" />;
   }
 

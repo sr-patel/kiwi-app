@@ -7,7 +7,7 @@ export const GRID_GAP = 8;
 
 export function getPhotoCardHeight(photo: PhotoMetadata, columnWidth: number): number {
   const { width, height } = photo;
-  if (width > 0 && height > 0) {
+  if (Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0) {
     return Math.max(MIN_HEIGHT, columnWidth * (height / width));
   }
   return columnWidth;
@@ -19,7 +19,7 @@ export function getColumnWidth(screenWidth: number, columns: number): number {
 
 export function getColumnSlotWidth(screenWidth: number, columns: number): number {
   const innerWidth = screenWidth - GRID_PADDING * 2;
-  return innerWidth / columns;
+  return innerWidth / Math.max(1, columns);
 }
 
 export function getGridItemHeight(photo: PhotoMetadata, columnWidth: number): number {

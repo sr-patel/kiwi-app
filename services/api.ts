@@ -5,12 +5,20 @@ let baseUrl = '';
 let client: AxiosInstance | null = null;
 
 export function setApiBaseUrl(url: string) {
-  baseUrl = normalizeServerUrl(url);
+  const normalizedUrl = normalizeServerUrl(url);
+  if (client && baseUrl === normalizedUrl) return;
+
+  baseUrl = normalizedUrl;
   client = axios.create({
     baseURL: baseUrl,
     timeout: 30000,
     headers: { 'Content-Type': 'application/json' },
   });
+}
+
+export function clearApiBaseUrl() {
+  baseUrl = '';
+  client = null;
 }
 
 export function getApiBaseUrl(): string {
@@ -40,8 +48,13 @@ export async function fetchWithRetry<T>(
       return response.data;
     } catch (error) {
       lastError = error;
-      if (i < retries) {
+      const status = axios.isAxiosError(error) ? error.response?.status : undefined;
+      const shouldRetry = status === undefined || status === 408 || status === 429 || status >= 500;
+
+      if (i < retries && shouldRetry) {
         await new Promise((r) => setTimeout(r, 500 * (i + 1)));
+      } else {
+        break;
       }
     }
   }

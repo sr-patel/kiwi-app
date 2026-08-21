@@ -1,6 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
-import { persist, createJSONStorage } from 'zustand/middleware';
 
 const SERVER_URL_KEY = 'kiwi-server-url';
 
@@ -13,7 +12,9 @@ interface ServerConfigState {
   hydrate: () => Promise<void>;
 }
 
-export const useServerConfig = create<ServerConfigState>()((set) => ({
+let hydrationPromise: Promise<void> | null = null;
+
+export const useServerConfig = create<ServerConfigState>()((set, get) => ({
   serverUrl: null,
   isConfigured: false,
   isHydrated: false,
@@ -29,8 +30,18 @@ export const useServerConfig = create<ServerConfigState>()((set) => ({
   },
 
   hydrate: async () => {
-    const url = await AsyncStorage.getItem(SERVER_URL_KEY);
-    set({ serverUrl: url, isConfigured: !!url, isHydrated: true });
+    if (get().isHydrated) return;
+    if (!hydrationPromise) {
+      hydrationPromise = AsyncStorage.getItem(SERVER_URL_KEY)
+        .then((url) => {
+          set({ serverUrl: url, isConfigured: !!url });
+        })
+        .finally(() => {
+          set({ isHydrated: true });
+          hydrationPromise = null;
+        });
+    }
+    return hydrationPromise;
   },
 }));
 

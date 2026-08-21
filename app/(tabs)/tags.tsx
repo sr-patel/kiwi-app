@@ -113,6 +113,7 @@ export default function TagsScreen() {
   const { height } = useWindowDimensions();
   const { colors } = useTheme();
   const setNavigationList = useAppStore((s) => s.setNavigationList);
+  const setAllPhotos = useAppStore((s) => s.setAllPhotos);
   const currentTag = useAppStore((s) => s.currentTag);
   const setCurrentTag = useAppStore((s) => s.setCurrentTag);
   const [tagPickerExpanded, setTagPickerExpanded] = useState(false);
@@ -162,9 +163,10 @@ export default function TagsScreen() {
   const handlePhotoPress = useCallback(
     (photo: PhotoMetadata, allPhotos: PhotoMetadata[]) => {
       setNavigationList(allPhotos.map((p) => p.id));
+      setAllPhotos(allPhotos);
       router.push(`/photo/${photo.id}`);
     },
-    [router, setNavigationList],
+    [router, setAllPhotos, setNavigationList],
   );
 
   const handleEndReached = useCallback(() => {

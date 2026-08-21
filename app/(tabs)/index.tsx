@@ -1,17 +1,15 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useMemo, useState } from 'react';
+import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FolderTree } from '@/components/FolderTree';
 import { PhotoGrid } from '@/components/PhotoGrid';
 import { SortBar } from '@/components/SortBar';
 import { useInfinitePhotos, useFolderTree } from '@/hooks/usePhotos';
-import { useAllPhotos } from '@/hooks/useAllPhotos';
 import { useAppStore } from '@/store';
 import { PhotoMetadata } from '@/types';
 import { useTheme } from '@/hooks/useTheme';
 import { sortFieldToApi } from '@/utils/photoGrid';
-import { sortPhotosRandom } from '@/utils/randomSort';
 
 export default function BrowseScreen() {
   const router = useRouter();
@@ -20,28 +18,16 @@ export default function BrowseScreen() {
   const currentFolder = useAppStore((s) => s.currentFolder);
   const setCurrentFolder = useAppStore((s) => s.setCurrentFolder);
   const sortOptions = useAppStore((s) => s.sortOptions);
-  const requestPageSize = useAppStore((s) => s.requestPageSize);
   const setNavigationList = useAppStore((s) => s.setNavigationList);
-  const setFolderTree = useAppStore((s) => s.setFolderTree);
   const setAllPhotos = useAppStore((s) => s.setAllPhotos);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [randomVisiblePages, setRandomVisiblePages] = useState(1);
 
-  const isRandom = sortOptions.field === 'random';
-  const pageSize = requestPageSize || 50;
-
-  const { data: libraryData } = useFolderTree();
-
-  useEffect(() => {
-    if (libraryData) {
-      setFolderTree(libraryData.folderTree);
-      setAllPhotos(libraryData.allPhotos);
-    }
-  }, [libraryData, setFolderTree, setAllPhotos]);
-
-  useEffect(() => {
-    setRandomVisiblePages(1);
-  }, [currentFolder, sortOptions.randomSeed, sortOptions.field]);
+  const {
+    data: libraryData,
+    isLoading: foldersLoading,
+    isError: foldersError,
+    refetch: refetchFolders,
+  } = useFolderTree();
 
   const apiField = sortFieldToApi(
     sortOptions.field === 'name' ||
@@ -66,68 +52,29 @@ export default function BrowseScreen() {
     field: apiField,
     direction: sortOptions.direction,
     randomSeed: sortOptions.randomSeed,
-    enabled: !isRandom,
+    enabled: true,
   });
 
-  const {
-    data: allRandomPhotos,
-    isLoading: randomLoading,
-    refetch: refetchRandom,
-    isRefetching: isRandomRefetching,
-  } = useAllPhotos(currentFolder, {
-    field: 'random',
-    direction: sortOptions.direction,
-    randomSeed: sortOptions.randomSeed,
-  });
-
-  const sortedRandomPhotos = useMemo(() => {
-    if (!isRandom || !allRandomPhotos?.length) return [];
-    return sortPhotosRandom(
-      allRandomPhotos,
-      sortOptions.randomSeed ?? Date.now(),
-      sortOptions.direction,
-    );
-  }, [allRandomPhotos, isRandom, sortOptions.randomSeed, sortOptions.direction]);
-
-  const photos = useMemo(() => {
-    if (isRandom) {
-      return sortedRandomPhotos.slice(0, randomVisiblePages * pageSize);
-    }
-    return data?.pages.flatMap((page) => page.photos) ?? [];
-  }, [isRandom, sortedRandomPhotos, randomVisiblePages, pageSize, data]);
-
-  const isLoading = isRandom ? randomLoading : paginatedLoading;
-  const isFetchingNextPage = isRandom ? false : paginatedFetchingNext;
-  const hasNextPage = isRandom
-    ? photos.length < sortedRandomPhotos.length
-    : paginatedHasNext;
-  const isRefreshing = isRandom ? isRandomRefetching : isRefetching;
+  const photos = useMemo(
+    () => data?.pages.flatMap((page) => page.photos) ?? [],
+    [data],
+  );
 
   const handleEndReached = useCallback(() => {
-    if (isRandom) {
-      if (photos.length < sortedRandomPhotos.length) {
-        setRandomVisiblePages((p) => p + 1);
-      }
-      return;
-    }
     fetchNextPage();
-  }, [isRandom, photos.length, sortedRandomPhotos.length, fetchNextPage]);
+  }, [fetchNextPage]);
 
   const handleRefresh = useCallback(() => {
-    if (isRandom) {
-      setRandomVisiblePages(1);
-      refetchRandom();
-      return;
-    }
     refetch();
-  }, [isRandom, refetch, refetchRandom]);
+  }, [refetch]);
 
   const handlePhotoPress = useCallback(
     (photo: PhotoMetadata, allPhotos: PhotoMetadata[]) => {
       setNavigationList(allPhotos.map((p) => p.id));
+      setAllPhotos(allPhotos);
       router.push(`/photo/${photo.id}`);
     },
-    [router, setNavigationList],
+    [router, setAllPhotos, setNavigationList],
   );
 
   return (
@@ -136,14 +83,14 @@ export default function BrowseScreen() {
 
       <PhotoGrid
         photos={photos}
-        isLoading={isLoading}
+        isLoading={paginatedLoading}
         isError={isError}
         errorMessage={error?.message}
-        hasNextPage={hasNextPage}
-        isFetchingNextPage={isFetchingNextPage}
+        hasNextPage={paginatedHasNext}
+        isFetchingNextPage={paginatedFetchingNext}
         onEndReached={handleEndReached}
         onRefresh={handleRefresh}
-        isRefreshing={isRefreshing}
+        isRefreshing={isRefetching}
         onPhotoPress={handlePhotoPress}
       />
 
@@ -157,14 +104,22 @@ export default function BrowseScreen() {
                 <Text style={{ color: accent, fontWeight: '600' }}>Done</Text>
               </Pressable>
             </View>
-            <FolderTree
-              folders={libraryData?.folderTree ?? []}
-              selectedId={currentFolder}
-              onSelect={(id) => {
-                setCurrentFolder(id);
-                setDrawerOpen(false);
-              }}
-            />
+            {foldersLoading ? (
+              <ActivityIndicator color={accent} style={styles.drawerState} />
+            ) : foldersError ? (
+              <Pressable onPress={() => refetchFolders()} style={styles.drawerState}>
+                <Text style={{ color: colors.error }}>Failed to load folders. Tap to retry.</Text>
+              </Pressable>
+            ) : (
+              <FolderTree
+                folders={libraryData?.folderTree ?? []}
+                selectedId={currentFolder}
+                onSelect={(id) => {
+                  setCurrentFolder(id);
+                  setDrawerOpen(false);
+                }}
+              />
+            )}
           </View>
         </View>
       </Modal>
@@ -194,4 +149,8 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
   },
   drawerTitle: { fontSize: 18, fontWeight: '600' },
+  drawerState: {
+    padding: 24,
+    alignItems: 'center',
+  },
 });

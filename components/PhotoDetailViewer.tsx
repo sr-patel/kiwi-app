@@ -19,11 +19,17 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Music, X } from 'lucide-react-native';
+import { VideoDetailPlayer } from '@/components/VideoDetailPlayer';
 import { PhotoMetadata } from '@/types';
 import { libraryService } from '@/services/libraryService';
 import { useTheme } from '@/hooks/useTheme';
 import { formatDateTime, formatFileSize, getFileType } from '@/utils/formatting';
-import { isAudio, isVideo, needsServerPreview } from '@/utils/imageFormats';
+import {
+  isAudio,
+  isVideo,
+  needsServerPreview,
+  normalizeExtension,
+} from '@/utils/imageFormats';
 import { useAppStore } from '@/store';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
@@ -46,13 +52,17 @@ function ThumbnailSlide({ photo }: { photo: PhotoMetadata }) {
 
 function ProgressiveImage({ photo }: { photo: PhotoMetadata }) {
   const [fullLoaded, setFullLoaded] = useState(false);
+  const [useFallbackPreview, setUseFallbackPreview] = useState(false);
   const thumbnailUrl = libraryService.getPhotoThumbnailUrl(photo.id, photo.name);
-  const displayUrl = libraryService.getPhotoDisplayUrl(photo.id, photo.ext, photo.name);
-  const ext = photo.ext.toLowerCase().replace(/^\./, '');
-  const useSingleLayer = needsServerPreview(photo.ext) && ext !== 'jxl';
+  const primaryUrl = libraryService.getPhotoDisplayUrl(photo.id, photo.ext, photo.name);
+  const fallbackUrl = libraryService.getPhotoPreviewUrl(photo.id, photo.ext, photo.name);
+  const displayUrl = useFallbackPreview ? fallbackUrl : primaryUrl;
+  const isJxl = normalizeExtension(photo.ext) === 'jxl';
+  const useSingleLayer = needsServerPreview(photo.ext);
 
   useEffect(() => {
     setFullLoaded(false);
+    setUseFallbackPreview(false);
   }, [photo.id]);
 
   if (useSingleLayer) {
@@ -85,7 +95,13 @@ function ProgressiveImage({ photo }: { photo: PhotoMetadata }) {
         contentFit="contain"
         transition={0}
         onLoad={() => setFullLoaded(true)}
-        onError={() => setFullLoaded(false)}
+        onError={() => {
+          if (isJxl && displayUrl !== fallbackUrl) {
+            setUseFallbackPreview(true);
+          } else {
+            setFullLoaded(false);
+          }
+        }}
       />
     </View>
   );
@@ -284,8 +300,6 @@ export function PhotoDetailViewer({
     }
 
     if (isVideoFile) {
-      const { VideoDetailPlayer } =
-        require('@/components/VideoDetailPlayer') as typeof import('@/components/VideoDetailPlayer');
       return (
         <VideoDetailPlayer
           key={activePhoto.id}

@@ -12,6 +12,7 @@ export default function SearchScreen() {
   const router = useRouter();
   const { colors } = useTheme();
   const setNavigationList = useAppStore((s) => s.setNavigationList);
+  const setAllPhotos = useAppStore((s) => s.setAllPhotos);
   const setCurrentTag = useAppStore((s) => s.setCurrentTag);
   const [query, setQuery] = useState('');
 
@@ -43,9 +44,10 @@ export default function SearchScreen() {
   const handlePhotoPress = useCallback(
     (photo: PhotoMetadata, allPhotos: PhotoMetadata[]) => {
       setNavigationList(allPhotos.map((p) => p.id));
+      setAllPhotos(allPhotos);
       router.push(`/photo/${photo.id}`);
     },
-    [router, setNavigationList],
+    [router, setAllPhotos, setNavigationList],
   );
 
   const handleSelectSuggestion = useCallback(
