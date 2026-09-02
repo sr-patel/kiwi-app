@@ -52,23 +52,11 @@ export interface LibraryMetadata {
   applicationVersion: string;
 }
 
-export interface MTimeData {
-  [photoId: string]: number;
-}
-
-export interface FolderCache {
-  photoToFolder: { [photoId: string]: string[] };
-  folderToPhotos: { [folderId: string]: string[] };
-  lastUpdate: number;
-  mtimeData: MTimeData;
-}
-
 export interface FolderNode {
   id: string;
   name: string;
   description: string;
   children: FolderNode[];
-  photos: PhotoMetadata[];
   photoCount: number;
   modificationTime: number;
   tags: string[];
@@ -100,8 +88,6 @@ export interface AppState {
   settingsOpen: boolean;
   currentFolder: string | null;
   currentTag: string | null;
-  folderCache: FolderCache | null;
-  folderTree: FolderNode[] | null;
   allPhotos: PhotoMetadata[] | null;
   currentView: {
     type: 'grid' | 'list';
@@ -146,7 +132,7 @@ export interface AppState {
   hideControlsWithInfoBox?: boolean;
   transitionEffect?: 'none' | 'slide' | 'fade' | 'zoom';
   autoplayGifsInGrid?: boolean;
-  masonryColumns: number;
+  masonryColumns: number | 'auto';
   visualizerSettings: {
     visBarCount: number;
     visBarRound: number;
@@ -166,8 +152,6 @@ export interface AppActions {
   setSettingsOpen: (open: boolean) => void;
   setCurrentFolder: (folderId: string | null) => void;
   setCurrentTag: (tag: string | null) => void;
-  setFolderCache: (cache: FolderCache | null) => void;
-  setFolderTree: (tree: FolderNode[] | null) => void;
   setAllPhotos: (photos: PhotoMetadata[] | null) => void;
   setCurrentView: (view: AppState['currentView']) => void;
   setFilters: (filters: AppState['filters']) => void;
@@ -199,7 +183,7 @@ export interface AppActions {
   setTransitionEffect: (effect: 'none' | 'slide' | 'fade' | 'zoom') => void;
   setNavigationList: (ids: string[]) => void;
   shuffleRandomOrder: () => void;
-  setMasonryColumns: (columns: number) => void;
+  setMasonryColumns: (columns: number | 'auto') => void;
 }
 
 export interface PaginatedPhotosResponse {

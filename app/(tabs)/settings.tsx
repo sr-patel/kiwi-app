@@ -8,6 +8,8 @@ import {
   View,
 } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
 import { Moon, Sun } from 'lucide-react-native';
 import { SettingsCard, SettingsToggle } from '@/components/SettingsCard';
 import { ACCENT_OPTIONS } from '@/constants/theme';
@@ -23,6 +25,7 @@ function SectionTitle({ children, color }: { children: string; color: string }) 
 
 export default function SettingsScreen() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { colors, accent } = useTheme();
   const clearServerUrl = useServerConfig((s) => s.clearServerUrl);
 
@@ -39,6 +42,20 @@ export default function SettingsScreen() {
   const masonryColumns = useAppStore((s) => s.masonryColumns);
   const setMasonryColumns = useAppStore((s) => s.setMasonryColumns);
   const serverUrl = useServerConfig((s) => s.serverUrl);
+  const [pageSizeInput, setPageSizeInput] = useState(String(requestPageSize));
+
+  useEffect(() => {
+    setPageSizeInput(String(requestPageSize));
+  }, [requestPageSize]);
+
+  function commitPageSize() {
+    const parsedSize = Number(pageSizeInput);
+    const nextSize = pageSizeInput && Number.isFinite(parsedSize)
+      ? Math.min(500, Math.max(10, Math.round(parsedSize)))
+      : requestPageSize;
+    setRequestPageSize(nextSize);
+    setPageSizeInput(String(nextSize));
+  }
 
   async function handleDisconnect() {
     Alert.alert('Disconnect server?', 'You will need to enter the server URL again.', [
@@ -48,6 +65,7 @@ export default function SettingsScreen() {
         style: 'destructive',
         onPress: async () => {
           await clearServerUrl();
+          queryClient.clear();
           router.replace('/setup');
         },
       },
@@ -63,8 +81,10 @@ export default function SettingsScreen() {
       <SettingsCard title="Items per request" description="Photos loaded per page">
         <TextInput
           keyboardType="number-pad"
-          value={String(requestPageSize)}
-          onChangeText={(v) => setRequestPageSize(parseInt(v || '50', 10))}
+          value={pageSizeInput}
+          onChangeText={(value) => setPageSizeInput(value.replace(/\D/g, ''))}
+          onBlur={commitPageSize}
+          onSubmitEditing={commitPageSize}
           style={[styles.numberInput, { color: colors.text, borderColor: colors.border }]}
         />
       </SettingsCard>
@@ -116,9 +136,12 @@ export default function SettingsScreen() {
       </SettingsCard>
 
       <SectionTitle color={colors.textSecondary}>View</SectionTitle>
-      <SettingsCard title="Grid columns" description="Number of columns in the photo grid">
+      <SettingsCard
+        title="Grid columns"
+        description="Auto adapts to phones, tablets, landscape mode, and split-screen widths"
+      >
         <View style={styles.row}>
-          {[2, 3, 4, 5].map((count) => (
+          {(['auto', 1, 2, 3, 4, 5, 6] as const).map((count) => (
             <Pressable
               key={count}
               onPress={() => setMasonryColumns(count)}
@@ -130,7 +153,9 @@ export default function SettingsScreen() {
                 },
               ]}
             >
-              <Text style={{ color: colors.text }}>{count}</Text>
+              <Text style={{ color: colors.text }}>
+                {count === 'auto' ? 'Auto' : count}
+              </Text>
             </Pressable>
           ))}
         </View>
@@ -157,7 +182,13 @@ export default function SettingsScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  content: { padding: 16, paddingBottom: 32 },
+  content: {
+    width: '100%',
+    maxWidth: 720,
+    alignSelf: 'center',
+    padding: 16,
+    paddingBottom: 32,
+  },
   sectionTitle: {
     fontSize: 13,
     fontWeight: '600',

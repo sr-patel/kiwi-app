@@ -1,4 +1,4 @@
-import { View, Text, StyleSheet, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, ActivityIndicator, Pressable } from 'react-native';
 import { useTheme } from '@/hooks/useTheme';
 
 export function LoadingState({ message = 'Loading...' }: { message?: string }) {
@@ -32,9 +32,11 @@ export function EmptyState({
 export function ErrorState({
   message,
   onRetry,
+  secondaryAction,
 }: {
   message: string;
   onRetry?: () => void;
+  secondaryAction?: { label: string; onPress: () => void };
 }) {
   const { colors, accent } = useTheme();
   return (
@@ -42,9 +44,16 @@ export function ErrorState({
       <Text style={[styles.title, { color: colors.error }]}>Something went wrong</Text>
       <Text style={[styles.text, { color: colors.textSecondary }]}>{message}</Text>
       {onRetry ? (
-        <Text onPress={onRetry} style={[styles.retry, { color: accent }]}>
-          Tap to retry
-        </Text>
+        <Pressable onPress={onRetry} hitSlop={8}>
+          <Text style={[styles.retry, { color: accent }]}>Tap to retry</Text>
+        </Pressable>
+      ) : null}
+      {secondaryAction ? (
+        <Pressable onPress={secondaryAction.onPress} hitSlop={8}>
+          <Text style={[styles.secondaryAction, { color: colors.textSecondary }]}>
+            {secondaryAction.label}
+          </Text>
+        </Pressable>
       ) : null}
     </View>
   );
@@ -71,5 +80,9 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '600',
     marginTop: 8,
+  },
+  secondaryAction: {
+    fontSize: 14,
+    fontWeight: '500',
   },
 });

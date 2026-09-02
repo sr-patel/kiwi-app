@@ -13,6 +13,15 @@ type SortOptions = {
   enabled?: boolean;
 };
 
+function getNextPageParam(
+  lastPage: PaginatedPhotosResponse,
+  allPages: PaginatedPhotosResponse[],
+): number | undefined {
+  if (lastPage.photos.length === 0) return undefined;
+  const totalLoaded = allPages.reduce((sum, page) => sum + page.photos.length, 0);
+  return totalLoaded < lastPage.total ? allPages.length : undefined;
+}
+
 export function useInfinitePhotos(folderId: string | null, sortOptions?: SortOptions) {
   const requestPageSize = useAppStore((s) => s.requestPageSize);
 
@@ -23,6 +32,7 @@ export function useInfinitePhotos(folderId: string | null, sortOptions?: SortOpt
       sortOptions?.field || 'mtime',
       sortOptions?.direction || 'desc',
       sortOptions?.randomSeed ?? null,
+      requestPageSize,
     ],
     queryFn: async ({ pageParam = 0 }) => {
       const limit = requestPageSize || 50;
@@ -36,10 +46,7 @@ export function useInfinitePhotos(folderId: string | null, sortOptions?: SortOpt
         sortOptions?.randomSeed,
       );
     },
-    getNextPageParam: (lastPage, allPages) => {
-      const totalLoaded = allPages.reduce((sum, page) => sum + page.photos.length, 0);
-      return totalLoaded < lastPage.total ? allPages.length : undefined;
-    },
+    getNextPageParam,
     initialPageParam: 0,
     staleTime: 5 * 60 * 1000,
     enabled: sortOptions?.enabled !== false,
@@ -50,16 +57,13 @@ export function useInfiniteTagPhotos(tag: string | null) {
   const requestPageSize = useAppStore((s) => s.requestPageSize);
 
   return useInfiniteQuery<PaginatedPhotosResponse, Error>({
-    queryKey: ['tagPhotos', tag],
+    queryKey: ['tagPhotos', tag, requestPageSize],
     queryFn: async ({ pageParam = 0 }) => {
       const limit = requestPageSize || 50;
       const offset = (pageParam as number) * limit;
       return libraryService.getPhotosByTag(tag!, limit, offset);
     },
-    getNextPageParam: (lastPage, allPages) => {
-      const totalLoaded = allPages.reduce((sum, page) => sum + page.photos.length, 0);
-      return totalLoaded < lastPage.total ? allPages.length : undefined;
-    },
+    getNextPageParam,
     initialPageParam: 0,
     enabled: !!tag,
     staleTime: TAG_CACHE_MS,
@@ -70,20 +74,18 @@ export function useInfiniteTagPhotos(tag: string | null) {
 
 export function useInfiniteSearch(query: string) {
   const requestPageSize = useAppStore((s) => s.requestPageSize);
+  const normalizedQuery = query.trim();
 
   return useInfiniteQuery<PaginatedPhotosResponse, Error>({
-    queryKey: ['search', query],
+    queryKey: ['search', normalizedQuery, requestPageSize],
     queryFn: async ({ pageParam = 0 }) => {
       const limit = requestPageSize || 50;
       const offset = (pageParam as number) * limit;
-      return libraryService.searchPhotos(query, limit, offset);
+      return libraryService.searchPhotos(normalizedQuery, limit, offset);
     },
-    getNextPageParam: (lastPage, allPages) => {
-      const totalLoaded = allPages.reduce((sum, page) => sum + page.photos.length, 0);
-      return totalLoaded < lastPage.total ? allPages.length : undefined;
-    },
+    getNextPageParam,
     initialPageParam: 0,
-    enabled: query.length >= 2,
+    enabled: normalizedQuery.length >= 2,
     staleTime: 2 * 60 * 1000,
   });
 }
@@ -117,10 +119,12 @@ export function useTags() {
 }
 
 export function useSearchCount(query: string) {
+  const normalizedQuery = query.trim();
+
   return useQuery({
-    queryKey: ['searchCount', query],
-    queryFn: () => libraryService.getSearchCount(query),
-    enabled: query.length >= 2,
+    queryKey: ['searchCount', normalizedQuery],
+    queryFn: () => libraryService.getSearchCount(normalizedQuery),
+    enabled: normalizedQuery.length >= 2,
     staleTime: 30 * 1000,
   });
 }

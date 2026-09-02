@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
-import { AppActions, AppState, FolderCache, FolderNode, PhotoMetadata } from '@/types';
+import { AppActions, AppState, PhotoMetadata } from '@/types';
 
 type AppStore = AppState & AppActions;
 
@@ -17,8 +17,6 @@ export const useAppStore = create<AppStore>()(
       settingsOpen: false,
       currentFolder: null,
       currentTag: null,
-      folderCache: null,
-      folderTree: null,
       allPhotos: null,
       currentView: { type: 'grid', thumbnailSize: 'medium' },
       filters: { tags: [], fileTypes: [] },
@@ -49,7 +47,7 @@ export const useAppStore = create<AppStore>()(
       infoBoxSize: 100,
       hideControlsWithInfoBox: false,
       autoplayGifsInGrid: false,
-      masonryColumns: 2,
+      masonryColumns: 'auto',
       transitionEffect: 'slide',
       visualizerSettings: {
         visBarCount: 32,
@@ -68,8 +66,6 @@ export const useAppStore = create<AppStore>()(
       setSettingsOpen: (open) => set({ settingsOpen: open }),
       setCurrentFolder: (folderId) => set({ currentFolder: folderId, currentTag: null }),
       setCurrentTag: (tag) => set({ currentTag: tag, currentFolder: null }),
-      setFolderCache: (cache) => set({ folderCache: cache }),
-      setFolderTree: (tree) => set({ folderTree: tree }),
       setAllPhotos: (photos) => set({ allPhotos: photos }),
       setCurrentView: (view) => set({ currentView: view }),
       setFilters: (filters) => set({ filters }),
@@ -175,13 +171,24 @@ export const useAppStore = create<AppStore>()(
       setDefaultLandingPage: (page) => set({ defaultLandingPage: page }),
       setAutoplayGifsInGrid: (value) => set({ autoplayGifsInGrid: value }),
       setRequestPageSize: (size) =>
-        set({ requestPageSize: Math.max(10, Math.min(500, Math.floor(size))) }),
+        set({
+          requestPageSize: Number.isFinite(size)
+            ? Math.max(10, Math.min(500, Math.floor(size)))
+            : 50,
+        }),
       setInfoBoxSize: (size) =>
         set({ infoBoxSize: Math.max(50, Math.min(150, Math.floor(size))) }),
       setHideControlsWithInfoBox: (value) => set({ hideControlsWithInfoBox: value }),
       setTransitionEffect: (effect) => set({ transitionEffect: effect }),
       setMasonryColumns: (columns) =>
-        set({ masonryColumns: Math.max(2, Math.min(5, Math.floor(columns))) }),
+        set({
+          masonryColumns:
+            columns === 'auto'
+              ? 'auto'
+              : Number.isFinite(columns)
+                ? Math.max(1, Math.min(8, Math.floor(columns)))
+                : 'auto',
+        }),
     }),
     {
       name: 'kiwi-mobile-storage',
@@ -212,6 +219,23 @@ export const useAppStore = create<AppStore>()(
           isLooped: state.audioPlayer.isLooped,
         },
       }),
+      merge: (persistedState, currentState) => {
+        const persisted = (persistedState ?? {}) as Partial<AppStore>;
+        return {
+          ...currentState,
+          ...persisted,
+          audioPlayer: {
+            ...currentState.audioPlayer,
+            ...persisted.audioPlayer,
+            isOpen: false,
+            currentAudio: null,
+            playlist: [],
+            currentIndex: -1,
+            isPlaying: false,
+            currentTime: 0,
+          },
+        };
+      },
     },
   ),
 );

@@ -2,18 +2,22 @@
   "expo": {
     "name": "Kiwi",
     "slug": "kiwi-app",
-    "version": "1.0.0",
-    "orientation": "portrait",
+    "version": "1.1.0",
+    "orientation": "default",
     "icon": "./assets/images/icon.png",
     "scheme": "kiwiapp",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true
+        }
+      }
     },
     "android": {
       "package": "com.kiwi.photolibrary",
-      "versionCode": 3,
-      "usesCleartextTraffic": true,
+      "versionCode": 4,
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/icon.png",
         "backgroundColor": "#945277"
@@ -27,12 +31,20 @@
     },
     "plugins": [
       "expo-router",
-      "./plugins/withJxlGlide.js",
+      "./plugins/withJxlSupport.js",
       [
         "expo-build-properties",
         {
           "android": {
             "usesCleartextTraffic": true
+          },
+          "ios": {
+            "extraPods": [
+              {
+                "name": "SDWebImageJPEGXLCoder",
+                "version": "0.2.0"
+              }
+            ]
           }
         }
       ],
@@ -45,7 +57,15 @@
         }
       ],
       "expo-image",
-      "expo-audio",
+      "expo-system-ui",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "enableBackgroundPlayback": true
+        }
+      ],
       "expo-video"
     ],
     "experiments": {

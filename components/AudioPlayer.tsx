@@ -1,5 +1,5 @@
 import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Pause, Play, SkipBack, SkipForward, X } from 'lucide-react-native';
 import { useAppStore } from '@/store';
@@ -29,23 +29,31 @@ function AudioPlayerInner() {
     currentAudio!.name,
   );
 
-  const player = useAudioPlayer(null);
+  const player = useAudioPlayer(null, { updateInterval: 1000 });
   const status = useAudioPlayerStatus(player);
+  const lastSavedSecond = useRef(-1);
 
   useEffect(() => {
-    setAudioModeAsync({ playsInSilentMode: true }).catch(console.error);
+    setAudioModeAsync({
+      playsInSilentMode: true,
+      shouldPlayInBackground: true,
+      interruptionMode: 'doNotMix',
+    }).catch(console.error);
   }, []);
 
   useEffect(() => {
     player.replace({ uri: url });
     const startTime = getAudioTime(currentAudio!.id);
     if (startTime > 0) {
-      player.seekTo(startTime);
+      player.seekTo(startTime).catch(console.error);
     }
+    player.setActiveForLockScreen(true, { title: currentAudio!.name });
+    lastSavedSecond.current = Math.floor(startTime);
     if (isPlaying) {
       player.play();
     }
-  }, [currentAudio!.id, url]);
+    return () => player.clearLockScreenControls();
+  }, [currentAudio!.id, currentAudio!.name, getAudioTime, player, url]);
 
   useEffect(() => {
     if (isPlaying) {
@@ -56,8 +64,13 @@ function AudioPlayerInner() {
   }, [isPlaying, player]);
 
   useEffect(() => {
-    setAudioPlayerState({ currentTime: status.currentTime });
-    if (currentAudio) {
+    const currentSecond = Math.floor(status.currentTime);
+    if (
+      currentAudio &&
+      (lastSavedSecond.current < 0 || currentSecond - lastSavedSecond.current >= 5)
+    ) {
+      lastSavedSecond.current = currentSecond;
+      setAudioPlayerState({ currentTime: status.currentTime });
       saveAudioTime(currentAudio.id, status.currentTime);
     }
     if (status.didJustFinish) {
