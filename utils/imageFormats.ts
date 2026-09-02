@@ -1,21 +1,14 @@
-import { Platform } from 'react-native';
-
-const SERVER_PREVIEW_EXTENSIONS = new Set(['heic', 'heif']);
+// These formats are rendered through the server's full display rendition.
+// In particular, native JXL decoders can expose only an embedded low-resolution
+// preview while still reporting a successful load.
+const SERVER_PREVIEW_EXTENSIONS = new Set(['heic', 'heif', 'jxl']);
 
 export function normalizeExtension(ext: string): string {
   return ext.trim().toLowerCase().replace(/^\./, '');
 }
 
 export function needsServerPreview(ext: string): boolean {
-  const normalized = normalizeExtension(ext);
-
-  // The native apps install dedicated JXL decoders. Browsers still need the
-  // server's broadly-compatible preview representation.
-  if (normalized === 'jxl' && Platform.OS !== 'android' && Platform.OS !== 'ios') {
-    return true;
-  }
-
-  return SERVER_PREVIEW_EXTENSIONS.has(normalized);
+  return SERVER_PREVIEW_EXTENSIONS.has(normalizeExtension(ext));
 }
 
 export const AUDIO_EXTENSIONS = new Set(['mp3', 'wav', 'flac', 'aac', 'ogg', 'm4a']);

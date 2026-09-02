@@ -1,5 +1,5 @@
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { Search, Tags } from 'lucide-react-native';
+import { Search, Tags, X } from 'lucide-react-native';
 import { useTheme } from '@/hooks/useTheme';
 
 interface SearchBarProps {
@@ -35,6 +35,16 @@ export function SearchBar({
           returnKeyType="search"
           selectionColor={accent}
         />
+        {value ? (
+          <Pressable
+            accessibilityLabel="Clear search"
+            hitSlop={10}
+            onPress={() => onChangeText('')}
+            style={styles.clearButton}
+          >
+            <X size={17} color={colors.textSecondary} />
+          </Pressable>
+        ) : null}
       </View>
       {showSuggestions ? (
         <View style={[styles.suggestions, { backgroundColor: colors.surface, borderColor: colors.border }]}>
@@ -82,6 +92,9 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 16,
     padding: 0,
+  },
+  clearButton: {
+    padding: 2,
   },
   suggestions: {
     marginHorizontal: 12,

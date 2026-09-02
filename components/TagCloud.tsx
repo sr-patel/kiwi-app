@@ -1,8 +1,9 @@
 import { FlashList } from '@shopify/flash-list';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { ChevronDown } from 'lucide-react-native';
+import { ChevronDown, Search, X } from 'lucide-react-native';
 import { useTheme } from '@/hooks/useTheme';
+import { normalizeSearchText, rankTags } from '@/utils/search';
 
 export type TagItem = { tag: string; count: number };
 
@@ -53,7 +54,11 @@ const TagChip = memo(function TagChip({
         <Text style={[styles.count, { color: isSelected ? '#ffffffcc' : colors.textSecondary }]}>
           {count}
         </Text>
-      ) : null}
+      ) : (
+        <Text style={[styles.countCompact, { color: isSelected ? '#ffffffcc' : colors.textSecondary }]}>
+          {count}
+        </Text>
+      )}
     </Pressable>
   );
 });
@@ -69,7 +74,12 @@ function CompactTagBar({
   onSelect: (tag: string | null) => void;
   onExpand?: () => void;
 }) {
-  const { colors, accent } = useTheme();
+  const { colors } = useTheme();
+  const compactTags = useMemo(() => {
+    const selected = tags.find(({ tag }) => tag === selectedTag);
+    const rest = tags.filter(({ tag }) => tag !== selectedTag).slice(0, selected ? 39 : 40);
+    return selected ? [selected, ...rest] : rest;
+  }, [selectedTag, tags]);
 
   return (
     <View style={styles.compactBar}>
@@ -84,7 +94,7 @@ function CompactTagBar({
         contentContainerStyle={styles.compactScroll}
         keyboardShouldPersistTaps="handled"
       >
-        {tags.map(({ tag, count }) => (
+        {compactTags.map(({ tag, count }) => (
           <TagChip
             key={tag}
             tag={tag}
@@ -110,14 +120,14 @@ function TagList({
   onSelect: (tag: string | null) => void;
   maxHeight: number;
 }) {
-  const { colors } = useTheme();
+  const { colors, accent } = useTheme();
   const [filter, setFilter] = useState('');
 
   const filtered = useMemo(() => {
-    const q = filter.trim().toLowerCase();
-    if (!q) return tags;
-    return tags.filter(({ tag }) => tag.toLowerCase().includes(q));
+    return rankTags(tags, filter);
   }, [tags, filter]);
+
+  const hasFilter = normalizeSearchText(filter).length > 0;
 
   const renderItem = useCallback(
     ({ item }: { item: TagItem }) => (
@@ -133,23 +143,48 @@ function TagList({
 
   return (
     <View style={{ maxHeight }}>
-      <TextInput
-        value={filter}
-        onChangeText={setFilter}
-        placeholder="Filter tags..."
-        placeholderTextColor={colors.textSecondary}
+      <View
         style={[
           styles.filterInput,
-          { color: colors.text, borderColor: colors.border, backgroundColor: colors.surface },
+          { borderColor: colors.border, backgroundColor: colors.surface },
         ]}
-        autoCapitalize="none"
-        autoCorrect={false}
-      />
+      >
+        <Search size={17} color={colors.textSecondary} />
+        <TextInput
+          value={filter}
+          onChangeText={setFilter}
+          placeholder={`Search ${tags.length} tags...`}
+          placeholderTextColor={colors.textSecondary}
+          style={[styles.filterTextInput, { color: colors.text }]}
+          autoCapitalize="none"
+          autoCorrect={false}
+          returnKeyType="search"
+          selectionColor={accent}
+        />
+        {filter ? (
+          <Pressable
+            accessibilityLabel="Clear tag search"
+            hitSlop={10}
+            onPress={() => setFilter('')}
+          >
+            <X size={17} color={colors.textSecondary} />
+          </Pressable>
+        ) : null}
+      </View>
+      {hasFilter ? (
+        <Text style={[styles.matchCount, { color: colors.textSecondary }]}>
+          {filtered.length} matching tag{filtered.length === 1 ? '' : 's'}
+        </Text>
+      ) : null}
       <FlashList
         data={filtered}
         keyExtractor={(item) => item.tag}
         renderItem={renderItem}
         nestedScrollEnabled
+        keyboardShouldPersistTaps="handled"
+        ListEmptyComponent={
+          <Text style={[styles.emptyText, { color: colors.textSecondary }]}>No matching tags</Text>
+        }
       />
     </View>
   );
@@ -186,14 +221,31 @@ export const TagCloud = memo(function TagCloud({
 
 const styles = StyleSheet.create({
   filterInput: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
     marginHorizontal: 12,
     marginTop: 8,
     marginBottom: 4,
     paddingHorizontal: 12,
-    paddingVertical: 8,
+    minHeight: 44,
     borderRadius: 10,
     borderWidth: 1,
+  },
+  filterTextInput: {
+    flex: 1,
     fontSize: 15,
+    paddingVertical: 8,
+    paddingHorizontal: 0,
+  },
+  matchCount: {
+    fontSize: 12,
+    marginHorizontal: 16,
+    marginBottom: 2,
+  },
+  emptyText: {
+    padding: 24,
+    textAlign: 'center',
   },
   chip: {
     flexDirection: 'row',
@@ -227,6 +279,10 @@ const styles = StyleSheet.create({
   },
   count: {
     fontSize: 13,
+  },
+  countCompact: {
+    fontSize: 10,
+    marginLeft: 5,
   },
   compactBar: {
     flexDirection: 'row',

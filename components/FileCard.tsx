@@ -40,10 +40,12 @@ export function FileCard({ photo, columnWidth, onPress }: FileCardProps) {
       ) : (
         <View style={[styles.imageClip, { height: cardHeight }]}>
           <Image
+            recyclingKey={`grid-${photo.id}`}
             source={{ uri: thumbnailUrl }}
             style={styles.image}
             contentFit="cover"
-            transition={200}
+            cachePolicy="memory-disk"
+            transition={120}
           />
         </View>
       )}

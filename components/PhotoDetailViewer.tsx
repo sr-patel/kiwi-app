@@ -1,16 +1,25 @@
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Dimensions,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import {
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
+  Easing,
+  cancelAnimation,
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
@@ -28,27 +37,13 @@ import {
   isAudio,
   isVideo,
   needsServerPreview,
-  normalizeExtension,
 } from '@/utils/imageFormats';
 import { useAppStore } from '@/store';
 
-const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
-const SWIPE_THRESHOLD = 60;
-const MAX_PAN_X = SCREEN_WIDTH * 0.4;
-const MAX_PAN_Y = SCREEN_HEIGHT * 0.3;
-
-function ThumbnailSlide({ photo }: { photo: PhotoMetadata }) {
-  const url = libraryService.getPhotoThumbnailUrl(photo.id, photo.name);
-  return (
-    <Image
-      recyclingKey={`slide-${photo.id}`}
-      source={{ uri: url }}
-      style={styles.image}
-      contentFit="contain"
-      transition={0}
-    />
-  );
-}
+const MIN_SWIPE_THRESHOLD = 48;
+const SWIPE_PROJECTION_MS = 140;
+const METADATA_VISIBLE_MS = 3500;
+const MAX_ZOOM = 5;
 
 function ProgressiveImage({ photo }: { photo: PhotoMetadata }) {
   const [fullLoaded, setFullLoaded] = useState(false);
@@ -57,7 +52,6 @@ function ProgressiveImage({ photo }: { photo: PhotoMetadata }) {
   const primaryUrl = libraryService.getPhotoDisplayUrl(photo.id, photo.ext, photo.name);
   const fallbackUrl = libraryService.getPhotoPreviewUrl(photo.id, photo.ext, photo.name);
   const displayUrl = useFallbackPreview ? fallbackUrl : primaryUrl;
-  const isJxl = normalizeExtension(photo.ext) === 'jxl';
   const useSingleLayer = needsServerPreview(photo.ext);
 
   useEffect(() => {
@@ -70,10 +64,13 @@ function ProgressiveImage({ photo }: { photo: PhotoMetadata }) {
       <View style={styles.imageLayer}>
         <Image
           recyclingKey={`${photo.id}-preview`}
-          source={{ uri: displayUrl }}
+          source={{ uri: fallbackUrl }}
+          placeholder={{ uri: thumbnailUrl }}
           style={styles.image}
           contentFit="contain"
-          transition={0}
+          placeholderContentFit="contain"
+          cachePolicy="memory-disk"
+          transition={120}
         />
       </View>
     );
@@ -86,17 +83,21 @@ function ProgressiveImage({ photo }: { photo: PhotoMetadata }) {
         source={{ uri: thumbnailUrl }}
         style={[styles.image, fullLoaded && styles.imageHidden]}
         contentFit="contain"
+        placeholderContentFit="contain"
+        cachePolicy="memory-disk"
         transition={0}
       />
       <Image
-        recyclingKey={`${photo.id}-full`}
+        key={displayUrl}
+        recyclingKey={`${photo.id}-${useFallbackPreview ? 'preview' : 'full'}`}
         source={{ uri: displayUrl }}
         style={[styles.image, !fullLoaded && styles.imageHidden]}
         contentFit="contain"
-        transition={0}
+        cachePolicy="memory-disk"
+        transition={120}
         onLoad={() => setFullLoaded(true)}
         onError={() => {
-          if (isJxl && displayUrl !== fallbackUrl) {
+          if (!useFallbackPreview && displayUrl !== fallbackUrl) {
             setUseFallbackPreview(true);
           } else {
             setFullLoaded(false);
@@ -125,14 +126,18 @@ export function PhotoDetailViewer({
   const router = useRouter();
   const { accent } = useTheme();
   const insets = useSafeAreaInsets();
+  const { width: viewportWidth, height: viewportHeight } = useWindowDimensions();
   const openAudioPlayer = useAppStore((s) => s.openAudioPlayer);
   const setCurrentTag = useAppStore((s) => s.setCurrentTag);
 
   const [activePhotoId, setActivePhotoId] = useState(initialPhoto.id);
-  const isAnimating = useRef(false);
+  const pendingNavigationId = useRef<string | null>(null);
+  const [metadataVisible, setMetadataVisible] = useState(true);
 
   useEffect(() => {
-    if (initialPhoto.id !== activePhotoId && !isAnimating.current) {
+    if (pendingNavigationId.current === initialPhoto.id) {
+      pendingNavigationId.current = null;
+    } else if (!pendingNavigationId.current && initialPhoto.id !== activePhotoId) {
       setActivePhotoId(initialPhoto.id);
     }
   }, [initialPhoto.id, activePhotoId]);
@@ -145,7 +150,8 @@ export function PhotoDetailViewer({
   const panY = useSharedValue(0);
   const savedPanX = useSharedValue(0);
   const savedPanY = useSharedValue(0);
-  const trackX = useSharedValue(-SCREEN_WIDTH);
+  const trackX = useSharedValue(-viewportWidth);
+  const swipeLocked = useSharedValue(0);
 
   const currentIndex = navigationList.indexOf(activePhotoId);
   const prevPhoto =
@@ -166,108 +172,143 @@ export function PhotoDetailViewer({
 
   const commitNavigation = useCallback(
     (photoId: string) => {
-      isAnimating.current = false;
+      pendingNavigationId.current = photoId;
       setActivePhotoId(photoId);
-      trackX.value = -SCREEN_WIDTH;
-      resetZoom();
+      setMetadataVisible(true);
       onNavigate(photoId);
     },
-    [onNavigate, resetZoom, trackX],
+    [onNavigate],
   );
 
-  const goPrev = useCallback(() => {
-    if (currentIndex > 0) {
-      commitNavigation(navigationList[currentIndex - 1]);
-    }
-  }, [commitNavigation, currentIndex, navigationList]);
-
-  const goNext = useCallback(() => {
-    if (currentIndex >= 0 && currentIndex < navigationList.length - 1) {
-      commitNavigation(navigationList[currentIndex + 1]);
-    }
-  }, [commitNavigation, currentIndex, navigationList]);
+  useLayoutEffect(() => {
+    resetZoom();
+    trackX.value = -viewportWidth;
+    swipeLocked.value = 0;
+  }, [activePhotoId, resetZoom, swipeLocked, trackX, viewportWidth]);
 
   useEffect(() => {
-    resetZoom();
-    trackX.value = -SCREEN_WIDTH;
-  }, [activePhotoId, resetZoom, trackX]);
+    setMetadataVisible(true);
+  }, [activePhotoId]);
+
+  useEffect(() => {
+    if (!metadataVisible) return;
+    const timeout = setTimeout(() => setMetadataVisible(false), METADATA_VISIBLE_MS);
+    return () => clearTimeout(timeout);
+  }, [activePhotoId, metadataVisible]);
 
   useEffect(() => {
     const prefetch = (item: PhotoMetadata) => {
       if (isAudio(item.ext) || isVideo(item.ext)) return;
-      Image.prefetch(libraryService.getPhotoThumbnailUrl(item.id, item.name));
-      Image.prefetch(libraryService.getPhotoDisplayUrl(item.id, item.ext, item.name));
+      void Image.prefetch(
+        libraryService.getPhotoThumbnailUrl(item.id, item.name),
+        'memory-disk',
+      ).catch(() => undefined);
+      void Image.prefetch(
+        libraryService.getPhotoDisplayUrl(item.id, item.ext, item.name),
+        'memory-disk',
+      ).catch(() => undefined);
     };
     if (prevPhoto) prefetch(prevPhoto);
     if (nextPhoto) prefetch(nextPhoto);
   }, [activePhotoId, prevPhoto, nextPhoto]);
 
-  const finishSwipe = useCallback(
-    (direction: 'prev' | 'next' | 'reset') => {
-      isAnimating.current = true;
-      if (direction === 'prev' && prevPhoto) {
-        trackX.value = withTiming(0, { duration: 200 }, () => {
-          runOnJS(goPrev)();
-        });
-      } else if (direction === 'next' && nextPhoto) {
-        trackX.value = withTiming(-SCREEN_WIDTH * 2, { duration: 200 }, () => {
-          runOnJS(goNext)();
-        });
-      } else {
-        isAnimating.current = false;
-        trackX.value = withSpring(-SCREEN_WIDTH);
-      }
-    },
-    [goNext, goPrev, nextPhoto, prevPhoto, trackX],
+  const pan = useMemo(
+    () =>
+      Gesture.Pan()
+        .activeOffsetX([-20, 20])
+        .failOffsetY([-25, 25])
+        .onBegin(() => {
+          'worklet';
+          if (swipeLocked.value) return;
+          cancelAnimation(trackX);
+        })
+        .onUpdate((e) => {
+          'worklet';
+          if (swipeLocked.value) return;
+          if (savedScale.value > 1.05) {
+            const nextX = savedPanX.value + e.translationX;
+            const nextY = savedPanY.value + e.translationY;
+            const maxPanX = viewportWidth * 0.45 * savedScale.value;
+            const maxPanY = viewportHeight * 0.4 * savedScale.value;
+            panX.value = Math.max(-maxPanX, Math.min(maxPanX, nextX));
+            panY.value = Math.max(-maxPanY, Math.min(maxPanY, nextY));
+            return;
+          }
+          const isPastStart = !prevPhoto && e.translationX > 0;
+          const isPastEnd = !nextPhoto && e.translationX < 0;
+          const translation =
+            isPastStart || isPastEnd ? e.translationX * 0.24 : e.translationX;
+          trackX.value = -viewportWidth + translation;
+        })
+        .onEnd((e) => {
+          'worklet';
+          if (swipeLocked.value) return;
+          if (savedScale.value > 1.05) {
+            savedPanX.value = panX.value;
+            savedPanY.value = panY.value;
+            return;
+          }
+          const projectedTranslation =
+            e.translationX + (e.velocityX * SWIPE_PROJECTION_MS) / 1000;
+          const threshold = Math.max(MIN_SWIPE_THRESHOLD, viewportWidth * 0.14);
+          const animation = {
+            duration: 220,
+            easing: Easing.out(Easing.cubic),
+          };
+
+          if (projectedTranslation > threshold && prevPhoto) {
+            swipeLocked.value = 1;
+            trackX.value = withTiming(0, animation, (finished) => {
+              if (finished) runOnJS(commitNavigation)(prevPhoto.id);
+            });
+          } else if (projectedTranslation < -threshold && nextPhoto) {
+            swipeLocked.value = 1;
+            trackX.value = withTiming(-viewportWidth * 2, animation, (finished) => {
+              if (finished) runOnJS(commitNavigation)(nextPhoto.id);
+            });
+          } else {
+            trackX.value = withTiming(-viewportWidth, {
+              duration: 180,
+              easing: Easing.out(Easing.cubic),
+            });
+          }
+        }),
+    [
+      commitNavigation,
+      nextPhoto?.id,
+      panX,
+      panY,
+      prevPhoto?.id,
+      savedPanX,
+      savedPanY,
+      savedScale,
+      swipeLocked,
+      trackX,
+      viewportHeight,
+      viewportWidth,
+    ],
   );
 
-  const pan = Gesture.Pan()
-    .activeOffsetX([-20, 20])
-    .failOffsetY([-25, 25])
-    .onUpdate((e) => {
-      'worklet';
-      if (savedScale.value > 1.05) {
-        const nextX = savedPanX.value + e.translationX;
-        const nextY = savedPanY.value + e.translationY;
-        panX.value = Math.max(-MAX_PAN_X * savedScale.value, Math.min(MAX_PAN_X * savedScale.value, nextX));
-        panY.value = Math.max(-MAX_PAN_Y * savedScale.value, Math.min(MAX_PAN_Y * savedScale.value, nextY));
-        return;
-      }
-      trackX.value = -SCREEN_WIDTH + e.translationX;
-    })
-    .onEnd((e) => {
-      'worklet';
-      if (savedScale.value > 1.05) {
-        savedPanX.value = panX.value;
-        savedPanY.value = panY.value;
-        return;
-      }
-      const totalX = -SCREEN_WIDTH + e.translationX;
-      if (totalX > -SCREEN_WIDTH + SWIPE_THRESHOLD && prevPhoto) {
-        runOnJS(finishSwipe)('prev');
-      } else if (totalX < -SCREEN_WIDTH - SWIPE_THRESHOLD && nextPhoto) {
-        runOnJS(finishSwipe)('next');
-      } else {
-        runOnJS(finishSwipe)('reset');
-      }
-    });
-
-  const pinch = Gesture.Pinch()
-    .onUpdate((e) => {
-      scale.value = savedScale.value * e.scale;
-    })
-    .onEnd(() => {
-      if (scale.value < 1) {
-        scale.value = withSpring(1);
-        savedScale.value = 1;
-        panX.value = withSpring(0);
-        panY.value = withSpring(0);
-        savedPanX.value = 0;
-        savedPanY.value = 0;
-      } else {
-        savedScale.value = scale.value;
-      }
-    });
+  const pinch = useMemo(
+    () =>
+      Gesture.Pinch()
+        .onUpdate((e) => {
+          scale.value = Math.min(MAX_ZOOM, Math.max(0.8, savedScale.value * e.scale));
+        })
+        .onEnd(() => {
+          if (scale.value < 1) {
+            scale.value = withSpring(1);
+            savedScale.value = 1;
+            panX.value = withSpring(0);
+            panY.value = withSpring(0);
+            savedPanX.value = 0;
+            savedPanY.value = 0;
+          } else {
+            savedScale.value = scale.value;
+          }
+        }),
+    [panX, panY, savedPanX, savedPanY, savedScale, scale],
+  );
 
   const carouselStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: trackX.value }],
@@ -281,10 +322,36 @@ export function PhotoDetailViewer({
     ],
   }));
 
+  const metadataStyle = useAnimatedStyle(() => ({
+    opacity: withTiming(metadataVisible ? 1 : 0, { duration: 220 }),
+    transform: [
+      { translateY: withTiming(metadataVisible ? 0 : 18, { duration: 220 }) },
+    ],
+  }));
+
+  const toggleMetadata = useCallback(() => {
+    setMetadataVisible((visible) => !visible);
+  }, []);
+
+  const tap = useMemo(
+    () =>
+      Gesture.Tap()
+        .maxDuration(250)
+        .onEnd(() => {
+          runOnJS(toggleMetadata)();
+        }),
+    [toggleMetadata],
+  );
+
   const isAudioFile = isAudio(activePhoto.ext);
   const isVideoFile = isVideo(activePhoto.ext);
-  const swipeGesture =
-    isVideoFile || isAudioFile ? pan : Gesture.Simultaneous(pinch, pan);
+  const swipeGesture = useMemo(
+    () =>
+      isVideoFile || isAudioFile
+        ? Gesture.Simultaneous(pan, tap)
+        : Gesture.Simultaneous(pinch, pan, tap),
+    [isAudioFile, isVideoFile, pan, pinch, tap],
+  );
 
   function renderCurrentMedia() {
     if (isAudioFile) {
@@ -312,16 +379,24 @@ export function PhotoDetailViewer({
     }
 
     return (
-      <View style={styles.carouselViewport}>
-        <Animated.View style={[styles.carouselTrack, carouselStyle]}>
-          <View style={styles.slidePage}>
-            {prevPhoto ? <ThumbnailSlide photo={prevPhoto} /> : null}
+      <View style={[styles.carouselViewport, { width: viewportWidth }]}>
+        <Animated.View
+          style={[
+            styles.carouselTrack,
+            { width: viewportWidth * 3 },
+            carouselStyle,
+          ]}
+        >
+          <View style={[styles.slidePage, { width: viewportWidth }]}>
+            {prevPhoto ? <ProgressiveImage photo={prevPhoto} /> : null}
           </View>
-          <Animated.View style={[styles.slidePage, centerTransformStyle]}>
+          <Animated.View
+            style={[styles.slidePage, { width: viewportWidth }, centerTransformStyle]}
+          >
             <ProgressiveImage key={activePhoto.id} photo={activePhoto} />
           </Animated.View>
-          <View style={styles.slidePage}>
-            {nextPhoto ? <ThumbnailSlide photo={nextPhoto} /> : null}
+          <View style={[styles.slidePage, { width: viewportWidth }]}>
+            {nextPhoto ? <ProgressiveImage photo={nextPhoto} /> : null}
           </View>
         </Animated.View>
       </View>
@@ -351,11 +426,16 @@ export function PhotoDetailViewer({
         <X size={22} color="#fff" />
       </Pressable>
 
-      <CompactMeta
-        photo={activePhoto}
-        bottomInset={insets.bottom}
-        onTagPress={handleTagPress}
-      />
+      <Animated.View
+        pointerEvents={metadataVisible ? 'auto' : 'none'}
+        style={[styles.metaOverlay, metadataStyle]}
+      >
+        <CompactMeta
+          photo={activePhoto}
+          bottomInset={insets.bottom}
+          onTagPress={handleTagPress}
+        />
+      </Animated.View>
     </View>
   );
 }
@@ -432,17 +512,14 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   carouselViewport: {
-    width: SCREEN_WIDTH,
     flex: 1,
     overflow: 'hidden',
   },
   carouselTrack: {
     flexDirection: 'row',
-    width: SCREEN_WIDTH * 3,
     flex: 1,
   },
   slidePage: {
-    width: SCREEN_WIDTH,
     flex: 1,
     overflow: 'hidden',
   },
@@ -479,6 +556,13 @@ const styles = StyleSheet.create({
     gap: 4,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: 'rgba(255,255,255,0.12)',
+  },
+  metaOverlay: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 2,
   },
   fileName: {
     color: '#fff',

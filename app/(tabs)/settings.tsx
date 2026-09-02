@@ -136,9 +136,12 @@ export default function SettingsScreen() {
       </SettingsCard>
 
       <SectionTitle color={colors.textSecondary}>View</SectionTitle>
-      <SettingsCard title="Grid columns" description="Number of columns in the photo grid">
+      <SettingsCard
+        title="Grid columns"
+        description="Auto adapts to phones, tablets, landscape mode, and split-screen widths"
+      >
         <View style={styles.row}>
-          {[2, 3, 4, 5].map((count) => (
+          {(['auto', 1, 2, 3, 4, 5, 6] as const).map((count) => (
             <Pressable
               key={count}
               onPress={() => setMasonryColumns(count)}
@@ -150,7 +153,9 @@ export default function SettingsScreen() {
                 },
               ]}
             >
-              <Text style={{ color: colors.text }}>{count}</Text>
+              <Text style={{ color: colors.text }}>
+                {count === 'auto' ? 'Auto' : count}
+              </Text>
             </Pressable>
           ))}
         </View>
@@ -177,7 +182,13 @@ export default function SettingsScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  content: { padding: 16, paddingBottom: 32 },
+  content: {
+    width: '100%',
+    maxWidth: 720,
+    alignSelf: 'center',
+    padding: 16,
+    paddingBottom: 32,
+  },
   sectionTitle: {
     fontSize: 13,
     fontWeight: '600',

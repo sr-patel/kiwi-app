@@ -47,7 +47,7 @@ export const useAppStore = create<AppStore>()(
       infoBoxSize: 100,
       hideControlsWithInfoBox: false,
       autoplayGifsInGrid: false,
-      masonryColumns: 2,
+      masonryColumns: 'auto',
       transitionEffect: 'slide',
       visualizerSettings: {
         visBarCount: 32,
@@ -182,9 +182,12 @@ export const useAppStore = create<AppStore>()(
       setTransitionEffect: (effect) => set({ transitionEffect: effect }),
       setMasonryColumns: (columns) =>
         set({
-          masonryColumns: Number.isFinite(columns)
-            ? Math.max(2, Math.min(5, Math.floor(columns)))
-            : 2,
+          masonryColumns:
+            columns === 'auto'
+              ? 'auto'
+              : Number.isFinite(columns)
+                ? Math.max(1, Math.min(8, Math.floor(columns)))
+                : 'auto',
         }),
     }),
     {

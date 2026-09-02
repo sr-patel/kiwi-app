@@ -3,7 +3,7 @@
     "name": "Kiwi",
     "slug": "kiwi-app",
     "version": "1.1.0",
-    "orientation": "portrait",
+    "orientation": "default",
     "icon": "./assets/images/icon.png",
     "scheme": "kiwiapp",
     "userInterfaceStyle": "automatic",
